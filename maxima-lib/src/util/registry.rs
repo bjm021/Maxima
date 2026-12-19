@@ -18,7 +18,7 @@ use winapi::{
         shellapi::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SEE_MASK_NO_CONSOLE},
     },
     um::{
-        winnt::KEY_QUERY_VALUE,
+        winnt::{KEY_QUERY_VALUE, KEY_WOW64_32KEY},
         winreg::{RegCloseKey, RegOpenKeyExW, RegQueryValueExW},
     },
 };
@@ -112,13 +112,11 @@ async fn read_reg_key(path: &str) -> Result<Option<String>, RegistryError> {
         let mut handle = ptr::null_mut();
 
         unsafe {
-            if RegOpenKeyExW(
-                hkey,
-                U16CString::from_str(sub_key)?.as_ptr(),
-                0,
-                KEY_QUERY_VALUE,
-                &mut handle,
-            ) != 0
+            // 32-bit games (e.g. STAR WARS Battlefront 2015) only have their install key in
+            // the 32-bit view (WOW6432Node): fall back to it when the 64-bit view has none.
+            let key = U16CString::from_str(sub_key)?;
+            if RegOpenKeyExW(hkey, key.as_ptr(), 0, KEY_QUERY_VALUE, &mut handle) != 0
+                && RegOpenKeyExW(hkey, key.as_ptr(), 0, KEY_QUERY_VALUE | KEY_WOW64_32KEY, &mut handle) != 0
             {
                 return Err(RegistryError::Key(sub_key.to_string()));
             }
