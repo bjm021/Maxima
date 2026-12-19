@@ -854,12 +854,33 @@ async fn start_game(
         .await?;
     }
 
+    // Besh: log each LSX request with the time since launch; optionally inject a DLL
+    // (BESH_INJECT_DLL, absolute path) when the request named by BESH_INJECT_AT arrives
+    // (default RequestLicense), the way the KYBER launcher injects Kyber.dll.
+    let launched = std::time::Instant::now();
+    let inject_dll = std::env::var("BESH_INJECT_DLL").ok();
+    let inject_at = std::env::var("BESH_INJECT_AT").unwrap_or_else(|_| "RequestLicense".to_owned());
+    let mut injected = false;
     loop {
         let mut maxima = maxima_arc.lock().await;
 
         for event in maxima.consume_pending_events() {
             match event {
-                MaximaEvent::ReceivedLSXRequest(_pid, _request) => (),
+                MaximaEvent::ReceivedLSXRequest(pid, request) => {
+                    let dbg = format!("{:?}", request);
+                    let name = dbg.split(|c| c == '(' || c == ' ').next().unwrap_or("?").to_owned();
+                    info!("[Besh] +{} ms LSX {} from pid {}", launched.elapsed().as_millis(), name, pid);
+                    if !injected && name == inject_at {
+                        if let Some(dll) = &inject_dll {
+                            injected = true;
+                            let t = launched.elapsed().as_millis();
+                            match maxima::core::background_service::request_library_injection(pid, dll).await {
+                                Ok(()) => info!("[Besh] +{} ms injected {} (took {} ms)", t, dll, launched.elapsed().as_millis() - t),
+                                Err(e) => warn!("[Besh] injection failed: {}", e),
+                            }
+                        }
+                    }
+                }
                 _ => {}
             }
         }
