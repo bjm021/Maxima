@@ -832,7 +832,8 @@ async fn start_game(
     let launch_options = LaunchOptions {
         path_override: game_path_override,
         arguments: game_args,
-        cloud_saves: true,
+        // Besh: BESH_NO_CLOUD_SYNC=1 skips the cloud-save download/upload around the game.
+        cloud_saves: std::env::var("BESH_NO_CLOUD_SYNC").is_err(),
     };
 
     if login.is_none() {
@@ -874,7 +875,17 @@ async fn start_game(
                         if let Some(dll) = &inject_dll {
                             injected = true;
                             let t = launched.elapsed().as_millis();
-                            match maxima::core::background_service::request_library_injection(pid, dll).await {
+                            // The game runs as this user, so inject directly; the service only
+                            // accepts STAR WARS Battlefront II (exe hash check) and is the fallback.
+                            let direct = maxima::util::dll_injector::DllInjector::new(pid).inject(dll);
+                            let result = match direct {
+                                Ok(()) => Ok(()),
+                                Err(e) => {
+                                    warn!("[Besh] direct injection failed ({}), asking the service", e);
+                                    maxima::core::background_service::request_library_injection(pid, dll).await
+                                }
+                            };
+                            match result {
                                 Ok(()) => info!("[Besh] +{} ms injected {} (took {} ms)", t, dll, launched.elapsed().as_millis() - t),
                                 Err(e) => warn!("[Besh] injection failed: {}", e),
                             }
