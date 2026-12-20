@@ -18,7 +18,7 @@ use windows_service::service::{
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
 use super::BackgroundServiceControlError;
-use super::native::{module_path, NativeError, SafeStr};
+use super::native::{NativeError, SafeStr};
 use super::registry::launch_bootstrap;
 use is_elevated::is_elevated;
 
@@ -286,5 +286,5 @@ fn service_manager(create: bool) -> Result<ServiceManager, BackgroundServiceCont
 }
 
 fn service_path() -> Result<PathBuf, NativeError> {
-    Ok(module_path()?.with_file_name("maxima-service.exe"))
+    Ok(super::native::maxima_bin_dir()?.join("maxima-service.exe"))
 }

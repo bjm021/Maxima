@@ -221,6 +221,15 @@ pub fn module_path() -> Result<PathBuf, NativeError> {
     Ok(os_string.to_string_lossy().into_owned().into())
 }
 
+/// Folder holding maxima-bootstrap and maxima-service: `MAXIMA_BIN_DIR` if set (a launcher that
+/// keeps them apart from its own exe), else the folder of the running module.
+pub fn maxima_bin_dir() -> Result<PathBuf, NativeError> {
+    if let Some(dir) = env::var_os("MAXIMA_BIN_DIR").filter(|d| !d.is_empty()) {
+        return Ok(PathBuf::from(dir));
+    }
+    Ok(module_path()?.safe_parent()?.to_path_buf())
+}
+
 #[cfg(target_os = "linux")]
 pub fn module_path() -> Result<PathBuf, NativeError> {
     let path = std::fs::read_link("/proc/self/exe");

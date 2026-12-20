@@ -246,7 +246,7 @@ pub fn read_game_path(name: &str) -> Result<PathBuf, RegistryError> {
 
 #[cfg(windows)]
 pub fn bootstrap_path() -> std::result::Result<PathBuf, NativeError> {
-    Ok(module_path()?.safe_parent()?.join("maxima-bootstrap.exe"))
+    Ok(super::native::maxima_bin_dir()?.join("maxima-bootstrap.exe"))
 }
 
 #[cfg(windows)]
