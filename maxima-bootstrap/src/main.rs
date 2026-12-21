@@ -113,12 +113,68 @@ fn service_setup() -> Result<(), BackgroundServiceControlError> {
 
 #[cfg(windows)]
 async fn platform_launch(args: BootstrapLaunchArgs) -> Result<(), NativeError> {
+    // MAXIMA_EARLY_DLL: a DLL to load into the game before any of its own code runs (the game is
+    // started suspended, the DLL injected, then the game resumed). Besh uses it for its mod pack
+    // signature bypass, which must be in place before the game reads its data.
+    let early_dll = std::env::var("MAXIMA_EARLY_DLL").ok().filter(|p| !p.is_empty());
+
     let mut binding = Command::new(args.path);
     let child = binding.args(args.args);
+    if early_dll.is_some() {
+        const CREATE_SUSPENDED: u32 = 0x0000_0004;
+        child.creation_flags(CREATE_SUSPENDED);
+    }
 
-    let status = child.spawn()?.wait().await?;
-    // bail!("{}", status.code().unwrap());
+    let mut process = child.spawn()?;
+    if let Some(dll) = early_dll {
+        let result = match process.id() {
+            Some(pid) => maxima::util::dll_injector::DllInjector::new(pid)
+                .inject(&dll)
+                .map_err(|e| e.to_string()),
+            None => Err("the game exited before injection".to_owned()),
+        };
+        let resumed = process.raw_handle().map(resume_process).unwrap_or(false);
+        early_log(&format!(
+            "early DLL {dll}: {}; resumed: {resumed}",
+            match &result {
+                Ok(()) => "injected".to_owned(),
+                Err(e) => format!("injection failed: {e}"),
+            }
+        ));
+    }
+
+    let _status = process.wait().await?;
     Ok(())
+}
+
+/// Resume all threads of a process started with CREATE_SUSPENDED (ntdll's NtResumeProcess).
+#[cfg(windows)]
+fn resume_process(handle: std::os::windows::io::RawHandle) -> bool {
+    use winapi::um::libloaderapi::{GetModuleHandleA, GetProcAddress};
+    type NtResumeProcess = unsafe extern "system" fn(*mut std::ffi::c_void) -> i32;
+    unsafe {
+        let ntdll = GetModuleHandleA(b"ntdll.dll\0".as_ptr() as _);
+        if ntdll.is_null() {
+            return false;
+        }
+        let f = GetProcAddress(ntdll, b"NtResumeProcess\0".as_ptr() as _);
+        if f.is_null() {
+            return false;
+        }
+        let f: NtResumeProcess = std::mem::transmute(f);
+        f(handle as _) >= 0
+    }
+}
+
+/// The bootstrap has no console in release builds: note the early-DLL outcome in
+/// %TEMP%\maxima_bootstrap_early.log.
+#[cfg(windows)]
+fn early_log(line: &str) {
+    use std::io::Write;
+    let path = std::env::temp_dir().join("maxima_bootstrap_early.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{line}");
+    }
 }
 
 #[cfg(unix)]
