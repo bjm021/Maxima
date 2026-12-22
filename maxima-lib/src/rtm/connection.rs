@@ -92,7 +92,7 @@ impl RtmConnectionManager {
         request_rx: &mut mpsc::Receiver<RtmRequest>,
         update_presence_tx: &mut mpsc::Sender<communication_v1::Body>,
     ) -> Result<(), Box<dyn Error>> {
-        let anchors = TLS_SERVER_ROOTS.0.iter().map(|ta| {
+        let anchors = TLS_SERVER_ROOTS.iter().map(|ta| {
             OwnedTrustAnchor::from_subject_spki_name_constraints(
                 ta.subject,
                 ta.spki,
@@ -101,7 +101,7 @@ impl RtmConnectionManager {
         });
 
         let mut store = rustls::RootCertStore::empty();
-        store.add_server_trust_anchors(anchors);
+        store.add_trust_anchors(anchors);
 
         let config = ClientConfig::builder()
             .with_safe_defaults()
