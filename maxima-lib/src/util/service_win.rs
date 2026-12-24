@@ -210,7 +210,9 @@ pub fn is_service_valid() -> Result<bool, BackgroundServiceControlError> {
         }
     });
 
-    if config_path != service_path()? {
+    // Another copy of the very same service (a second install of the app) does the same job: no need to register it anew
+    let same_file = || -> Option<bool> { Some(std::fs::read(&config_path).ok()? == std::fs::read(service_path().ok()?).ok()?) };
+    if config_path != service_path()? && !same_file().unwrap_or(false) {
         debug!(
             "Service config invalid: {:?}/{:?}",
             config.executable_path,
